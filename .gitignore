@@ -1,0 +1,106 @@
+# =====================================================================
+#  PICTest4 (BlockBreaker) 共通 .gitignore
+#    firmware/ : PICマイコン (MPLAB X IDE + XC8 + MCC)
+#    pcb/      : 電子基板 (KiCad + Pythonスクリプト)
+#    case/     : ケース (OpenSCAD + STL)
+# =====================================================================
+
+# ---------------------------------------------------------------------
+#  OS・エディタ
+# ---------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+._*
+*~
+*.swp
+*.tmp
+*.bak
+*.orig
+
+# VS Code (個人のPCのパスが入るため管理しない。共有したい場合は ! で除外を解除する)
+.vscode/
+# JetBrains
+.idea/
+
+# Claude Code の作業用フォルダ
+.claude/worktrees/
+.claude/settings.local.json
+
+# ---------------------------------------------------------------------
+#  PICマイコン (MPLAB X IDE / XC8 / MCC)
+# ---------------------------------------------------------------------
+# ビルド成果物 (ビルドすれば再生成される)
+**/build/
+**/dist/
+**/debug/
+*.o
+*.p1
+*.d
+*.i
+*.pre
+*.lst
+*.map
+*.sym
+*.sdb
+*.obj
+*.rlf
+*.cmf
+*.hxl
+*.mum
+*.elf
+*.cof
+
+# MPLAB X の個人設定・ログ
+**/nbproject/private/
+**/nbproject/Package-*.bash
+**/nbproject/Makefile-genesis.properties
+# コンパイラの場所 (PCごとに異なる。MPLAB X でプロジェクトを開くと再生成される)
+**/nbproject/Makefile-local-*.mk
+defmplabxtrace.log*
+**/queuelogs/
+MPLABXLog.xml*
+disassembly/
+
+# MCC の自動保存ファイル (正式な設定は *.mc3 と mcc-manifest-generated-success.yml)
+mcc-manifest-autosave.yml
+
+# ---------------------------------------------------------------------
+#  電子基板 (KiCad)
+# ---------------------------------------------------------------------
+# バックアップ・自動保存・ロック・個人設定
+*-backups/
+*.kicad_sch-bak
+*.kicad_pcb-bak
+_autosave-*
+\#auto_saved_files\#
+*.lck
+~*.lck
+fp-info-cache
+*.kicad_prl
+
+# JLCPCB用の Gerber 単体ファイル (同じ内容が BlockBreaker_gerber.zip に入っているため zip だけ管理する)
+pcb/jlcpcb/gerber/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# ---------------------------------------------------------------------
+#  3Dモデル (OpenSCAD / スライサー / CAD)
+# ---------------------------------------------------------------------
+# スライサーの出力 (プリンタや材料ごとに作り直すもの)
+*.gcode
+*.bgcode
+*.gco
+*.ufp
+*.ctb
+# FreeCAD のバックアップ
+*.FCStd1
+*.FCBak
+# Office / CAD の一時ファイル
+~$*
