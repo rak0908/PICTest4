@@ -19,7 +19,7 @@
 // タイトル画面を初期化して描画する
 void screen_title_init(void);
 
-// タイトル画面の1フレーム分の処理 (無操作タイムアウトとボタン入力)
+// タイトル画面の1フレーム分の処理 (ボタン入力)
 void screen_title_update(bool lbtn, bool rbtn);
 
 #endif // SCREEN_TITLE_H

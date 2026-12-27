@@ -126,23 +126,24 @@ static void check_block_hit(void) {
             hit_col = col;
             hit_row = row;
 
-            // 重なりの浅い方向に反射させ、ボールをブロックの外へ押し出す
-            int16_t dx = ball.x - (block_x + BLOCK_WIDTH / 2);
-            int16_t dy = ball.y - (block_y + BLOCK_HEIGHT / 2);
-            int16_t overlap_x = (BALL_HALF + BLOCK_WIDTH / 2) - ((dx < 0) ? -dx : dx);
-            int16_t overlap_y = (BALL_HALF + BLOCK_HEIGHT / 2) - ((dy < 0) ? -dy : dy);
-            if (overlap_x >= overlap_y) {
-                ball.vy = -ball.vy;
-                ball.y += (dy > 0) ? overlap_y : -overlap_y;
-            } else {
+            // 移動前にいた側の面へ戻す。壁際でブロックの反対側へ押し出さない。
+            int16_t face_x = (ball.vx > 0) ? block_x - BALL_HALF : block_x + BLOCK_WIDTH + BALL_HALF;
+            int16_t face_y = (ball.vy > 0) ? block_y - BALL_HALF : block_y + BLOCK_HEIGHT + BALL_HALF;
+            int16_t depth_x = (ball.vx > 0) ? ball.x - face_x : face_x - ball.x;
+            int16_t depth_y = (ball.vy > 0) ? ball.y - face_y : face_y - ball.y;
+            if (depth_x < depth_y && face_x >= BALL_MIN_X && face_x <= BALL_MAX_X) {
+                ball.x = face_x;
                 ball.vx = -ball.vx;
-                ball.x += (dx > 0) ? overlap_x : -overlap_x;
+            } else {
+                ball.y = face_y;
+                ball.vy = -ball.vy;
             }
 
-            game_play_sound(SOUND_BEEP);
-
             if (blocks_left == 0) {
+                screen_game_draw();
                 game_set_state(GAME_STATE_GAME_OVER);
+            } else {
+                game_play_sound(SOUND_BEEP);
             }
             return;
         }
@@ -154,30 +155,32 @@ static void update_ball(void) {
     ball.x += ball.vx;
     ball.y += ball.vy;
 
-    if (ball.y - BALL_HALF < GAME_AREA_START_Y) {
-        ball.y = GAME_AREA_START_Y + BALL_HALF;
+    if (ball.y < BALL_MIN_Y) {
+        ball.y = BALL_MIN_Y;
         ball.vy = -ball.vy;
         game_play_sound(SOUND_BEEP);
-    } else if (ball.y + BALL_HALF >= GAME_AREA_END_Y) {
+    } else if (ball.y > BALL_MAX_Y) {
         // 下に落ちたらゲームオーバー
         game_set_state(GAME_STATE_GAME_OVER);
         return;
     }
 
-    if (ball.x - BALL_HALF < GAME_AREA_START_X) {
-        ball.x = GAME_AREA_START_X + BALL_HALF;
+    if (ball.x < BALL_MIN_X) {
+        ball.x = BALL_MIN_X;
         ball.vx = -ball.vx;
         game_play_sound(SOUND_BEEP);
-    } else if (ball.x + BALL_HALF >= GAME_AREA_END_X) {
-        ball.x = GAME_AREA_END_X - BALL_HALF;
+    } else if (ball.x > BALL_MAX_X) {
+        ball.x = BALL_MAX_X;
         ball.vx = -ball.vx;
         game_play_sound(SOUND_BEEP);
     }
 
-    if (rects_overlap(BALL_LEFT(ball), BALL_TOP(ball), BALL_SIZE, BALL_SIZE,
-                      paddle_x, PADDLE_Y, PADDLE_WIDTH, PADDLE_HEIGHT)) {
+    // 下降中にパドル上面を通過したフレームだけ反射する
+    if (ball.vy > 0 && ball.y + BALL_HALF - ball.vy <= PADDLE_Y
+            && ball.y + BALL_HALF > PADDLE_Y
+            && BALL_LEFT(ball) < paddle_x + PADDLE_WIDTH && ball.x + BALL_HALF > paddle_x) {
         ball.vy = -ball.vy;
-        ball.y += ball.vy;
+        ball.y = PADDLE_Y - BALL_HALF;
         game_play_sound(SOUND_BEEP);
     }
 
@@ -185,13 +188,15 @@ static void update_ball(void) {
 }
 
 static void move_paddle(bool lbtn, bool rbtn) {
+    if (lbtn == rbtn) {
+        return;
+    }
     if (lbtn) {
         paddle_x -= PADDLE_SPEED;
         if (paddle_x < PADDLE_MIN_X) {
             paddle_x = PADDLE_MIN_X;
         }
-    }
-    if (rbtn) {
+    } else {
         paddle_x += PADDLE_SPEED;
         if (paddle_x > PADDLE_MAX_X) {
             paddle_x = PADDLE_MAX_X;
@@ -202,7 +207,7 @@ static void move_paddle(bool lbtn, bool rbtn) {
 void screen_game_init(void) {
     paddle_x = PADDLE_INITIAL_X;
 
-    ball.x = BALL_INITIAL_MIN_X + rand() % (BALL_INITIAL_MAX_X - BALL_INITIAL_MIN_X + 1);
+    ball.x = BALL_MIN_X + rand() % (BALL_MAX_X - BALL_MIN_X + 1);
     ball.y = BALL_INITIAL_Y;
     ball.vx = (rand() % 2 == 0) ? -BALL_SPEED : BALL_SPEED;
     ball.vy = -BALL_SPEED;
@@ -232,8 +237,8 @@ void screen_game_init(void) {
 }
 
 void screen_game_update(bool lbtn, bool rbtn) {
-    update_ball();
     move_paddle(lbtn, rbtn);
+    update_ball();
 }
 
 void screen_game_draw(void) {

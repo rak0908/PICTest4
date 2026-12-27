@@ -32,10 +32,6 @@ void screen_title_init(void) {
 void screen_title_update(bool lbtn, bool rbtn) {
     frame_count++;
 
-    if (frame_count >= IDLE_TIMEOUT_FRAMES) {
-        game_set_state(GAME_STATE_SLEEP);
-        return;
-    }
     if (frame_count < INPUT_DELAY_FRAMES) {
         return;
     }

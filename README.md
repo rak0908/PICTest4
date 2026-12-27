@@ -13,6 +13,12 @@ PIC16F18326 と 0.96インチ OLED (SSD1306) で動く、CR2032 電池1個の手
 | 基板 | 34 × 54 mm 両面、JLCPCB で製造・裏面実装 |
 | ケース | 3Dプリント (PLA/PETG + ボタンシートは TPU) |
 
+## 操作と異常時の動作
+
+左右どちらかで起動し、タイトル表示から約1秒後にどちらかを押すと開始します。プレイ中の同時押しではパドルは動きません。結果画面では左で再挑戦、右または同時押しでタイトルに戻ります。無操作の判定は全画面共通で、400フレーム（約30秒に描画時間を加えた時間）です。スリープから復帰するとタイトルに戻ります。
+
+OLED の通信異常や表示データの不正を検出した場合、再送せずに音とマイコンの動作を止めます。直前の表示が残る場合があります。配線や電源を確認してから電源を入れ直してください。
+
 ## フォルダ構成
 
 ```
@@ -24,6 +30,7 @@ PICTest4/
 │   ├── ORDERING.md      … 発注手順書 (基板・部品・3Dプリント)
 │   └── PCB_REVIEW.md    … 基板設計のチェック結果と注意点
 ├── firmware/            … PICのプログラム (MPLAB X プロジェクト "Test4")
+├── tests/               … ホスト用の回帰テストと PIC の代替入出力
 ├── pcb/                 … 電子基板 (KiCad 10 + 生成スクリプト、JLCPCB発注データ)
 └── case/                … ケースとボタンシート (OpenSCAD + 印刷用STL)
 ```
@@ -32,7 +39,7 @@ PICTest4/
 
 | ファイル | 内容 |
 |---|---|
-| `main.c` | 初期化、メインループ (75ms周期)、スリープ制御 |
+| `main.c` | 初期化、メインループ (更新後に75ms待機)、スリープ制御 |
 | `game.c/.h` | 状態管理 (スリープ → タイトル → ゲーム → ゲームオーバー)、効果音 |
 | `screen_title.c` / `screen_game.c` / `screen_gameover.c` | 画面ごとの処理 |
 | `oled_driver.c/.h` | SSD1306 ドライバ (I2C、画面回転、5×7フォント) |
@@ -44,7 +51,7 @@ PICTest4/
 
 - 開発環境: MPLAB X IDE v6.25 / XC8 v3.10 / MCC (Melody)
 - 書き込み: PICkit 4/5 等 (ICSP、低電圧書き込み LVP 有効)
-- ビルド: MPLAB X で `firmware` フォルダをプロジェクトとして開き、Build。出力は `firmware/dist/default/production/Test4.X.production.hex`
+- ビルド: MPLAB X で `firmware` フォルダをプロジェクトとして開き、Build。出力は `firmware/dist/default/production/firmware.production.hex`
 
 ### pcb/ — 電子基板
 
@@ -93,9 +100,16 @@ PICTest4/
 1. **部品をそろえる** … [docs/BOM.md](docs/BOM.md)
 2. **発注する** (JLCPCB に基板+実装、OLED などは個別購入、ケースは3Dプリント) … [docs/ORDERING.md](docs/ORDERING.md)
 3. **組み立てる** … OLED をはんだ付け → ケースに収める ([pcb/README.md](pcb/README.md) / [case/README.md](case/README.md))
-4. **書き込む** … 電池を外し、PICkit を ICSP 端子に当てて `Test4.X.production.hex` を書き込む
+4. **書き込む** … 電池を外し、PICkit を ICSP 端子に当てて `firmware.production.hex` を書き込む
 
 基板の設計チェック結果と、発注前に確認すべき点は [docs/PCB_REVIEW.md](docs/PCB_REVIEW.md) にまとめています。
+
+## 回帰テスト
+
+リポジトリ直下で実行します。通常の検査はコミット済みの基板、部品一覧、発注データ、STL を読みます。基板と印刷データの生成は行いません。
+
+- `make -C tests` で C99 コンパイラを使い、画面遷移・スリープ・全初期位置からのクリア・OLED 異常時の停止を検査します。入出力はホストで模擬します。実機用 HEX は別途 XC8 でビルドしてください。
+- KiCad 10 の Python で `PYTHONPATH=pcb python3 tests/test_production.py -v` を実行します。Windows のコマンドプロンプトでは先に `set PYTHONPATH=pcb` を実行し、[基板の手順](pcb/README.md) に記載の Python を使います。
 
 ## Git で管理しないもの
 

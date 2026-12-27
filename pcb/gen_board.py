@@ -8,14 +8,17 @@
 import heapq
 import math
 import os
-import sys
+import shutil
+import tempfile
+from pathlib import Path
 
 import numpy as np
 import pcbnew
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BOARD_PATH = os.path.join(HERE, "BlockBreaker.kicad_pcb")
-FP_LIB = r"C:/Program Files/KiCad/10.0/share/kicad/footprints/"
+from kicad_tools import BOARD, HERE, LCSC_FILE, check_board
+
+FP_LIB = Path(os.environ.get("KICAD10_FOOTPRINT_DIR", r"C:/Program Files/KiCad/10.0/share/kicad/footprints" if os.name == "nt" else "/usr/share/kicad/footprints"))
+EDGE_LINE_WIDTH = 0.1
 
 # ---- 基板寸法 (mm、基板左上を原点とし、表から見た座標) ----
 OX, OY = 100.0, 100.0          # KiCad上での基板原点
@@ -58,7 +61,12 @@ def pt(x, y):
     return pcbnew.VECTOR2I(mm(OX + x), mm(OY + y))
 
 
-board = pcbnew.NewBoard(BOARD_PATH)
+# 配線や検査が失敗したときに既存の基板を変更しない
+stage = tempfile.TemporaryDirectory(dir=HERE)
+draft = Path(stage.name) / BOARD.name
+project = BOARD.with_suffix(".kicad_pro")
+shutil.copyfile(project, draft.with_suffix(".kicad_pro"))
+board = pcbnew.NewBoard(str(draft))
 ds = board.GetDesignSettings()
 ds.SetCopperLayerCount(2)
 ds.m_TrackMinWidth = mm(0.2)
@@ -88,7 +96,7 @@ def edge_cuts():
     for (x1, y1), (x2, y2) in lines:
         s = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_SEGMENT)
         s.SetStart(pt(x1, y1)); s.SetEnd(pt(x2, y2))
-        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(0.1))
+        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(EDGE_LINE_WIDTH))
         board.Add(s)
     k = r * (1 - math.sqrt(0.5))
     arcs = [((0, r), (k, k), (r, 0)), ((W - r, 0), (W - k, k), (W, r)),
@@ -96,13 +104,18 @@ def edge_cuts():
     for a, b, c in arcs:
         s = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_ARC)
         s.SetArcGeometry(pt(*a), pt(*b), pt(*c))
-        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(0.1))
+        s.SetLayer(pcbnew.Edge_Cuts); s.SetWidth(mm(EDGE_LINE_WIDTH))
         board.Add(s)
 
 
 # ---------------------------------------------------------------- 部品
 def place(lib, name, ref, value, x, y, rot=0, back=False, lcsc=None, pads=None, dnp=False):
-    fp = pcbnew.FootprintLoad(FP_LIB + lib + ".pretty", name)
+    library = FP_LIB / (lib + ".pretty")
+    if not library.is_dir():
+        raise FileNotFoundError(library)
+    fp = pcbnew.FootprintLoad(str(library), name)
+    if fp is None:
+        raise ValueError(f"{ref}: フットプリントが見つかりません: {lib}/{name}")
     fp.SetReference(ref)
     fp.SetValue(value)
     board.Add(fp)
@@ -113,6 +126,9 @@ def place(lib, name, ref, value, x, y, rot=0, back=False, lcsc=None, pads=None, 
         # 裏面は部品が密集するため部品番号は印刷しない (組立図は Fab 層で確認できる)
         fp.Reference().SetVisible(False)
     if pads:
+        missing = pads.keys() - {p.GetNumber() for p in fp.Pads()}
+        if missing:
+            raise ValueError(f"{ref}: 接続先パッドがありません: {sorted(missing)}")
         for p in fp.Pads():
             n = pads.get(p.GetNumber())
             if n:
@@ -226,9 +242,9 @@ edge_cuts()
 # 表面 (手はんだ・実装なし)
 place("Connector_PinHeader_2.54mm", "PinHeader_1x04_P2.54mm_Vertical", "J1", "OLED_SSD1306",
       OLED_PIN_X, OLED_PIN_Y0, pads={"1": "GND", "2": "VDD", "3": "SCL", "4": "SDA"}, dnp=True)
-icsp = place("Connector_PinHeader_2.54mm", "PinHeader_1x06_P2.54mm_Vertical", "J2", "ICSP",
-             ICSP_X0, ICSP_Y, rot=90,
-             pads={"1": "MCLR", "2": "VDD", "3": "GND", "4": "PGD", "5": "PGC"}, dnp=True)
+place("Connector_PinHeader_2.54mm", "PinHeader_1x06_P2.54mm_Vertical", "J2", "ICSP",
+      ICSP_X0, ICSP_Y, rot=90,
+      pads={"1": "MCLR", "2": "VDD", "3": "GND", "4": "PGD", "5": "PGC"}, dnp=True)
 contact_footprint("SW1", CONTACT_LX, CONTACT_Y, "LBTN", signal_left=True)
 contact_footprint("SW2", CONTACT_RX, CONTACT_Y, "RBTN", signal_left=False)
 for i, (hx, hy) in enumerate(((HOLE_INSET, HOLE_INSET), (W - HOLE_INSET, HOLE_INSET),
@@ -379,7 +395,8 @@ def edge_block(half):
 
 
 def build_blocked(netname, half):
-    blocked = [edge_block(half), edge_block(half)]
+    edge = edge_block(half)
+    blocked = [edge, edge.copy()]
     via_ok = ~edge_block(VIA_D / 2)
     for o in obstacles:
         kind, lay, n = o[0], o[1], o[2]
@@ -433,6 +450,8 @@ def astar(sources, targets, blocked, via_ok, goal_xy):
         if blocked[l][i, j]:
             continue
         st = (l, i, j, 8)
+        if st in best:
+            continue
         best[st] = 0.0
         heapq.heappush(heap, (h(i, j), 0.0, st, None))
     parent = {}
@@ -550,7 +569,6 @@ def flush_run(run, half, netname):
 def route_net(netname, width):
     half = width / 2
     pads = [o for o in obstacles if o[0] == "rect" and o[2] == netname]
-    # 同じ部品の同じ番号のパッド (電池ホルダーの+端子2つ、接点の櫛) はまとめて1端子とみなす
     groups = {}
     for o in pads:
         # ゴムボタン接点の櫛は同じ番号のパッドが重なって1つの電極になっているので、まとめて1端子とみなす
@@ -558,21 +576,21 @@ def route_net(netname, width):
         groups.setdefault(key, []).append(o)
     terms = list(groups.values())
     if len(terms) < 2:
-        return True
+        raise ValueError(f"{netname}: 配線先の端子が足りません")
     tree = []
     for o in terms[0]:
         tree += pad_cells(o)
     remaining = terms[1:]
-    ok = True
+    # このループで増えるのは同一ネットの線とビアだけで、禁止領域は変わらない
+    blocked, via_ok = build_blocked(netname, half)
     while remaining:
-        blocked, via_ok = build_blocked(netname, half)
-        tx = np.mean([t[0] * GRID for t in tree]) if tree else 0
-        remaining.sort(key=lambda g: min(math.hypot(o[3] - tx, o[4]) for o in g))
+        if not tree:
+            raise ValueError(f"{netname}: 配線の始点がありません")
         # 木に最も近い端子から接続する
         def dist_to_tree(g):
-            return min(math.hypot(o[3] - c[1] * GRID, o[4] - c[2] * GRID) for o in g for c in tree[::7] or tree)
-        remaining.sort(key=dist_to_tree)
-        g = remaining.pop(0)
+            return min(math.hypot(o[3] - c[1] * GRID, o[4] - c[2] * GRID) for o in g for c in tree[::7])
+        g = min(remaining, key=dist_to_tree)
+        remaining.remove(g)
         targets = []
         for o in g:
             targets += pad_cells(o)
@@ -581,12 +599,9 @@ def route_net(netname, width):
         if path is None:
             free_src = sum(1 for c in tree if not blocked[c[0]][c[1], c[2]])
             free_dst = sum(1 for c in targets if not blocked[c[0]][c[1], c[2]])
-            print(f"  配線失敗: {netname} -> {g[0][8]}.{g[0][9]} (出発点 {free_src}/{len(tree)}, 到着点 {free_dst}/{len(targets)})")
-            ok = False
-            continue
+            raise RuntimeError(f"配線失敗: {netname} -> {g[0][8]}.{g[0][9]} (出発点 {free_src}/{len(tree)}, 到着点 {free_dst}/{len(targets)})")
         emit_path(path, half, netname)
         tree += path + targets
-    return ok
 
 
 ROUTE_ORDER = [
@@ -594,17 +609,13 @@ ROUTE_ORDER = [
     ("SDA", SIGNAL_W), ("SCL", SIGNAL_W), ("SOUND", SIGNAL_W), ("BASE", SIGNAL_W),
     ("BZN", POWER_W), ("BZP", POWER_W), ("VDD", POWER_W),
 ]
-failed = []
 for name, w in ROUTE_ORDER:
     print("配線中:", name)
-    # GNDは両面のベタでも接続されるため、配線できなくても続行する (最終確認はDRCで行う)
-    if not route_net(name, w) and name != "GND":
-        failed.append(name)
+    route_net(name, w)
 
 
-def drop_via(netname, o, half):
+def drop_via(netname, o, half, blocked, via_ok):
     # パッドから同じ層で最寄りのビア設置可能点まで配線し、ビアで反対面のベタへ落とす
-    blocked, via_ok = build_blocked(netname, half)
     layer = o[1][0]
     dist = {}
     heap = []
@@ -640,6 +651,8 @@ def drop_via(netname, o, half):
 
 
 print("GNDビア配置中")
+# GND 配線とステッチングでも、同一ネットの禁止領域は一度だけ求める
+blocked, via_ok = build_blocked("GND", POWER_W / 2)
 done = set()
 for o in [o for o in obstacles if o[0] == "rect" and o[2] == "GND"]:
     ref, num, is_th = o[8], o[9], o[10]
@@ -649,12 +662,10 @@ for o in [o for o in obstacles if o[0] == "rect" and o[2] == "GND"]:
     if ref.startswith("SW") and o[6] < CONTACT_SIZE / 2 - 0.01:
         continue  # 櫛の指は背骨(縦長のパッド)から引き出す
     done.add((ref, num))
-    if not drop_via("GND", o, POWER_W / 2):
-        print(f"  GNDビア配置失敗: {ref}.{num}")
-        failed.append("GND")
+    if not drop_via("GND", o, POWER_W / 2, blocked, via_ok):
+        raise RuntimeError(f"GNDビア配置失敗: {ref}.{num}")
 
 # ベタ同士をつなぐステッチングビア (空いている場所に約4mm間隔で配置)
-blocked, via_ok = build_blocked("GND", POWER_W / 2)
 bt = [o for o in obstacles if o[0] == "rect" and o[8] == "BT1"]
 bx0 = min(o[3] - o[5] for o in bt) - 1.0; bx1 = max(o[3] + o[5] for o in bt) + 1.0
 by0 = min(o[4] - o[6] for o in bt) - 1.0; by1 = max(o[4] + o[6] for o in bt) + 1.0
@@ -666,7 +677,6 @@ for i in range(step // 2, NX, step):
             continue  # 電池ホルダーの下には置かない
         if via_ok[i, j]:
             add_via(i, j, "GND")
-            blocked, via_ok = build_blocked("GND", POWER_W / 2)
 
 # ---------------------------------------------------------------- GNDベタ (両面)
 for layer in LAYERS:
@@ -695,28 +705,18 @@ text("BlockBreaker", W / 2, 2.0, size=1.0)
 text("JLCJLCJLCJLC", W / 2, OLED_Y0 + OLED_H / 2 + 4, size=0.8)
 text("CR2032 (+)", 15.3, 31.2, layer=pcbnew.B_SilkS, size=0.8)
 
-filler = pcbnew.ZONE_FILLER(board)
-filler.Fill(board.Zones())
+if not pcbnew.SaveBoard(str(draft), board):
+    raise OSError(f"基板を保存できません: {draft}")
 
-pcbnew.SaveBoard(BOARD_PATH, board)
-
-# 部品表用のLCSC番号を保存 (出力スクリプトで使う)
-with open(os.path.join(HERE, "lcsc_parts.txt"), "w", encoding="utf-8") as f:
+parts = draft.with_name(LCSC_FILE.name)
+with parts.open("w", encoding="utf-8") as f:
     for ref, code in sorted(LCSC.items()):
         f.write(f"{ref},{code}\n")
 
-# 専用の接点フットプリントはライブラリに登録しないため、ライブラリ照合の警告は無視する
-import json
-pro_path = BOARD_PATH.replace(".kicad_pcb", ".kicad_pro")
-with open(pro_path, encoding="utf-8") as f:
-    pro = json.load(f)
-sev = pro.setdefault("board", {}).setdefault("design_settings", {}).setdefault("rule_severities", {})
-sev["lib_footprint_issues"] = "ignore"
-sev["lib_footprint_mismatch"] = "ignore"
-with open(pro_path, "w", encoding="utf-8") as f:
-    json.dump(pro, f, indent=2)
-
-print("保存:", BOARD_PATH)
-if failed:
-    print("配線できなかったネット:", ", ".join(failed))
-    sys.exit(1)
+# 基板を開き直して設計規則を適用してからベタを張り、未配線と違反を検査する
+check_board(draft, stage.name, refill=True)
+draft.replace(BOARD)
+draft.with_suffix(".kicad_pro").replace(project)
+parts.replace(LCSC_FILE)
+stage.cleanup()
+print("保存:", BOARD)

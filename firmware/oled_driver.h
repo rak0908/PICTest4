@@ -4,20 +4,19 @@
 #include <stdint.h>
 #include "config.h"
 
-// SSD1306の物理画面サイズ
-#define PHYSICAL_WIDTH 128
-#define PHYSICAL_HEIGHT 64
-
 // 文字の寸法 (5x7ドットフォント)
 #define OLED_FONT_WIDTH 5
 #define OLED_FONT_HEIGHT 7
 #define OLED_CHAR_PITCH (OLED_FONT_WIDTH + 1) // 文字送り幅 (文字間の1ドットを含む)
-#define OLED_LINE_PITCH 8                     // 行送り幅
+#define OLED_LINE_PITCH (OLED_FONT_HEIGHT + 1)                     // 行送り幅
+
+#define OLED_TEXT_WIDTH(text) ((int16_t) (sizeof(text) - 1) * OLED_CHAR_PITCH)
+#define SCORE_LABEL_WIDTH OLED_TEXT_WIDTH(SCORE_LABEL)
 
 // 描画関数はすべて論理座標 (縦長 64x128) で指定し、画面バッファにだけ書き込む。
 // 画面への反映は oled_update_screen() / oled_update_rect() で行う。
 
-// OLEDを初期化する
+// 消灯したままOLEDを初期化する
 void oled_init(void);
 
 // 表示をONにする

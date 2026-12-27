@@ -16,12 +16,13 @@ typedef struct {
 } SoundDef;
 
 static const SoundDef sound_table[] = {
-    [SOUND_BEEP]      = {SOUND_PERIOD_NORMAL, SOUND_DUTY_NORMAL, SOUND_FRAMES(SOUND_DURATION_SHORT_MS)},
-    [SOUND_GAME_OVER] = {SOUND_PERIOD_NORMAL, SOUND_DUTY_NORMAL, SOUND_FRAMES(SOUND_DURATION_LONG_MS)},
-    [SOUND_CLEAR]     = {SOUND_PERIOD_HIGH,   SOUND_DUTY_HIGH,   SOUND_FRAMES(SOUND_DURATION_CLEAR_MS)},
+    [SOUND_BEEP]      = {SOUND_PERIOD_NORMAL, SOUND_DUTY(SOUND_PERIOD_NORMAL), SOUND_FRAMES(SOUND_DURATION_SHORT_MS)},
+    [SOUND_GAME_OVER] = {SOUND_PERIOD_NORMAL, SOUND_DUTY(SOUND_PERIOD_NORMAL), SOUND_FRAMES(SOUND_DURATION_LONG_MS)},
+    [SOUND_CLEAR]     = {SOUND_PERIOD_HIGH,   SOUND_DUTY(SOUND_PERIOD_HIGH),   SOUND_FRAMES(SOUND_DURATION_CLEAR_MS)},
 };
 
 static GameState current_state = GAME_STATE_SLEEP;
+static uint16_t idle_frames;
 static uint8_t sound_frames_left = 0; // 効果音の残りフレーム数
 
 // 効果音を止める
@@ -34,14 +35,20 @@ static void game_stop_sound(void) {
 void game_init(void) {
     oled_init();
     game_stop_sound();
-    // 起動直後はスリープ状態から始まるため、表示も消しておく
-    oled_display_off();
+    idle_frames = 0;
     current_state = GAME_STATE_SLEEP;
 }
 
 void game_update(void) {
     bool lbtn = (LBTN_GetValue() == BUTTON_ACTIVE_LEVEL);
     bool rbtn = (RBTN_GetValue() == BUTTON_ACTIVE_LEVEL);
+
+    if (lbtn || rbtn) {
+        idle_frames = 0;
+    } else if (++idle_frames >= IDLE_TIMEOUT_FRAMES) {
+        game_set_state(GAME_STATE_SLEEP);
+        return;
+    }
 
     // 画面の更新より先に残り時間を減らし、このフレームで鳴らし始めた音を即停止しないようにする
     if (sound_frames_left > 0) {
@@ -66,7 +73,7 @@ void game_update(void) {
             screen_gameover_update(lbtn, rbtn);
             break;
         default:
-            break;
+            device_halt();
     }
 }
 
@@ -89,6 +96,7 @@ void game_set_state(GameState new_state) {
 
     switch (new_state) {
         case GAME_STATE_SLEEP:
+            game_stop_sound();
             oled_display_off();
             break;
         case GAME_STATE_TITLE:
@@ -103,15 +111,21 @@ void game_set_state(GameState new_state) {
             // ゲーム画面を背景に残したまま結果を重ねて表示する
             screen_gameover_init(screen_game_get_score(), screen_game_is_clear());
             break;
+        default:
+            device_halt();
     }
 
     // 画面を描き終えてから表示をONにする
     if (waking_up) {
+        idle_frames = 0;
         oled_display_on();
     }
 }
 
 void game_play_sound(SoundId id) {
+    if ((unsigned int) id >= sizeof(sound_table) / sizeof(sound_table[0])) {
+        device_halt();
+    }
     const SoundDef *sound = &sound_table[id];
 
     TMR2_PeriodSet(sound->period);

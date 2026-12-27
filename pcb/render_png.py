@@ -19,8 +19,8 @@ def main(path, outdir):
     def p(v):
         return ((pcbnew.ToMM(v.x) - x0 + 1) * SCALE, (pcbnew.ToMM(v.y) - y0 + 1) * SCALE)
 
-    for side, cu, silk, color in (("front", pcbnew.F_Cu, pcbnew.F_SilkS, (200, 60, 60)),
-                                  ("back", pcbnew.B_Cu, pcbnew.B_SilkS, (60, 90, 200))):
+    for side, cu, color in (("front", pcbnew.F_Cu, (200, 60, 60)),
+                                  ("back", pcbnew.B_Cu, (60, 90, 200))):
         img = Image.new("RGB", (int((w + 2) * SCALE), int((h + 2) * SCALE)), (20, 60, 30))
         d = ImageDraw.Draw(img)
         # ベタ
@@ -59,8 +59,7 @@ def main(path, outdir):
                 if pad.HasHole():
                     c = p(pad.GetPosition()); r = pcbnew.ToMM(pad.GetDrillSize().x) / 2 * SCALE
                     d.ellipse([c[0] - r, c[1] - r, c[0] + r, c[1] + r], fill=(0, 0, 0))
-            ref = fp.Reference()
-            if fp.GetLayer() == cu or (side == "front" and fp.GetLayer() == pcbnew.F_Cu):
+            if fp.GetLayer() == cu:
                 c = p(fp.GetPosition())
                 d.text((c[0] + 4, c[1] - 14), fp.GetReference(), fill=(255, 255, 255))
         # 外形

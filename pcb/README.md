@@ -8,18 +8,19 @@
 | `gen_board.py` | 基板データを生成するスクリプト (部品配置・自動配線・GNDベタ) |
 | `export_jlcpcb.py` | JLCPCB発注用のファイルを出力するスクリプト |
 | `render_png.py` | 配線確認用の簡易画像を出力するスクリプト |
-| `BlockBreaker.kicad_pcb` / `.kicad_pro` | KiCad 10 の基板データ (KiCadで開いて確認・修正できます) |
+| `BlockBreaker.kicad_pcb` / `.kicad_pro` | KiCad 10 の基板データ (KiCadで確認し、変更は生成元に反映します) |
 | `jlcpcb/BlockBreaker_gerber.zip` | 基板製造用データ (Gerber + ドリル) |
 | `jlcpcb/BlockBreaker_bom.csv` | 部品表 (実装サービス用) |
 | `jlcpcb/BlockBreaker_cpl.csv` | 部品の座標 (実装サービス用) |
 | `render_top.png` / `render_bottom.png` | 完成イメージ |
 | `../case/` | 3Dプリント用のケースとゴムボタン (説明は `../case/README.md`) |
 
-基板を修正したときは、次の順に実行し直します。
+基板を修正したときは、`pcb/` で次の順に実行し直します。KiCad 10 の Python と NumPy、フットプリントライブラリが必要です。標準の場所と違う場合は `KICAD10_FOOTPRINT_DIR` にライブラリのディレクトリ、`KICAD_CLI` に実行ファイルを指定してください。
+
+`gen_board.py` は登録済みの `.kicad_pro` を使い、配線後に GND ベタを張り直して DRC を実行します。`export_jlcpcb.py` は実装指定と LCSC 番号を照合し、出力前にも DRC を実行します。検査に失敗したら原因を直し、出力済みの古いデータを発注しないでください。
 
 ```
 "C:\Program Files\KiCad\10.0\bin\python.exe" gen_board.py
-"C:\Program Files\KiCad\10.0\bin\kicad-cli.exe" pcb drc --refill-zones --save-board BlockBreaker.kicad_pcb
 "C:\Program Files\KiCad\10.0\bin\python.exe" export_jlcpcb.py
 ```
 
@@ -97,7 +98,7 @@ Extended部品は1種類につき約$3の追加料金がかかります (3種類
 ## 組み立て
 
 1. OLEDモジュールを基板の**表**に、ピンが右側に来る向きで取り付ける (ピン: 上から GND / VCC / SCL / SDA)
-2. ICSP端子にピンヘッダを付ける (書き込みの時だけ押し当てるなら不要)
+2. ICSP端子にはケースと干渉するピンヘッダを固定せず、書き込み時だけ押し当てる
 3. `../case/` のケースとボタンシートを3Dプリントし、`../case/README.md` の手順で組み立てる
 4. 電池は裏ケースの電池フタ (ネジ1本) を開けて、裏面のホルダーに基板の上端側から差し込む
 
@@ -107,4 +108,4 @@ Extended部品は1種類につき約$3の追加料金がかかります (3種類
 - ブザー (MLT-8530) のパッド形状は、同じ8.5mm角4端子の CUI CMT-8504 の形状を流用しています。発注前にJLCPCBのプレビューでパッドとの位置関係を確認してください
 - OLEDモジュールの外形は 27.5 × 27.8 mm と想定しています。ケースを設計するときは、実物を測って合わせてください (基板データの F.Fab 層に想定外形があります)
 - ネジ穴は M2 用 (φ2.2 mm) が四隅にあります
-- ブザーは試作の電子ブザー (発振回路内蔵) と違い、マイコンが出す周波数で鳴ります。一番よく鳴る周波数は約2.7kHzなので、音が小さい場合は `config.h` の `SOUND_PERIOD_NORMAL` を 45 付近 (約2.7kHz) に変えると大きくなります
+- ブザーは試作の電子ブザー (発振回路内蔵) と違い、マイコンが出す周波数で鳴ります。一番よく鳴る周波数は約2.7kHzなので、音が小さい場合は `config.h` の `SOUND_PERIOD_NORMAL` を `SOUND_PERIOD(2700UL)` (約2.7kHz) に変えると大きくなります
