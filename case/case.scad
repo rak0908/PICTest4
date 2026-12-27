@@ -24,7 +24,8 @@ BOARD_W = 34;
 BOARD_H = 54;
 BOARD_T = 1.6;
 BOARD_R = 2;
-HOLES = [[2.6, 2.6], [31.4, 2.6], [2.6, 51.4], [31.4, 51.4]]; // 基板座標 (左上原点、下向き)
+HOLE_INSET = 2.6;
+HOLES = [for (y = [HOLE_INSET, BOARD_H - HOLE_INSET], x = [HOLE_INSET, BOARD_W - HOLE_INSET]) [x, y]]; // 基板座標 (左上原点、下向き)
 
 // ---- ケース共通 ----
 FIT = 0.3;          // 基板とケース内壁の隙間
@@ -50,7 +51,7 @@ WIN_CHAMFER = 1.0;  // 窓の外側の面取り
 // ICSP書き込み用スリット (ピンヘッダを押し当てる)
 ICSP_X0 = 9.3;
 ICSP_X1 = 24.7;
-ICSP_Y = 50.5;
+ICSP_Y = BOARD_H - 3.5;
 ICSP_SLIT = 2.8;
 
 // ---- 裏側の高さ ----
@@ -75,7 +76,8 @@ TONGUE_LEN = 1.3;   // つめが開口の縁から奥へ入り込む長さ
 TONGUE_T = 0.8;     // つめの厚さ
 
 // ---- ボタン ----
-KEYS = [[8.5, 40.0], [25.5, 40.0]]; // 接点の中心 (基板座標)
+KEY_INSET = 8.5;
+KEYS = [[KEY_INSET, 40.0], [BOARD_W - KEY_INSET, 40.0]]; // 接点の中心 (基板座標)
 KEY_D = 7.0;        // 押しボタンの直径
 KEY_HOLE_D = 7.6;   // 表ケースのボタン穴
 KEY_PROTRUDE = 1.5; // 表ケースからの飛び出し量
@@ -91,7 +93,10 @@ KP_Y0 = 33.6;
 KP_Y1 = 46.4;
 KP_BAND = 1.2;      // 縁の押さえ幅
 
-SPACER_T = PILL_T + PILL_GAP;              // スペーサー枠の厚さ
+PILL_RECESS = 0.2;  // パッドの接着面が膜の下面から奥に入る深さ
+assert(PILL_RECESS > 0 && PILL_RECESS < MEMBRANE_T && PILL_RECESS < PILL_T && PILL_GAP > 0,
+       "導電パッド、くぼみ、膜厚、隙間の指定を確認してください");
+SPACER_T = PILL_T - PILL_RECESS + PILL_GAP;              // スペーサー枠の厚さ
 KP_Z = BOARD_T + SPACER_T;                 // ボタンシートの下面の高さ
 ROOF_Z = BOARD_T + FRONT_SPACE;            // 天面の裏の高さ
 TOP_Z = ROOF_Z + PLATE;                    // 表ケースの一番上
@@ -226,7 +231,7 @@ module keypad() {
         }
         // 導電パッドを貼る位置の目印 (浅いくぼみ)
         for (k = KEYS)
-            translate([bx(k), by(k), -0.01]) cylinder(d = PILL_D + 0.3, h = 0.21);
+            translate([bx(k), by(k), -0.01]) cylinder(d = PILL_D + 0.3, h = PILL_RECESS + 0.01);
     }
 }
 
@@ -254,11 +259,13 @@ if (part == "front") {
     spacer();
 } else if (part == "door") {
     battery_door();
-} else {
+} else if (part == "assembly") {
     board_dummy();
     color("gray", 0.5) front_cover();
     color("gray", 0.8) back_cover();
     color("orange") translate([0, 0, BOARD_T]) spacer();
     color("black") translate([0, 0, KP_Z]) keypad();
     color("white") translate([0, 0, BOTTOM_Z]) battery_door();
+} else {
+    assert(false, str("不明な部品名: ", part));
 }
