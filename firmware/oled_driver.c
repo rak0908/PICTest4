@@ -13,7 +13,6 @@
 
 // ---- 初期化時の待ち時間 ----
 #define OLED_POWER_ON_DELAY_MS 10     // 電源投入後、初期化を始めるまでの待ち時間 (ms)
-#define OLED_CHARGE_PUMP_DELAY_MS 100 // 表示ON後、チャージポンプを有効にするまでの待ち時間 (ms)
 
 // ---- SSD1306コマンド ----
 #define OLED_CMD_SET_LOW_COLUMN 0x00        // カラムアドレス下位4ビット設定
@@ -55,10 +54,9 @@
 #define OLED_LAST_PAGE (OLED_PAGE_COUNT - 1)
 #define OLED_LAST_COLUMN (PHYSICAL_WIDTH - 1)
 
-// 対応している文字コードの範囲 (範囲外は FONT_FALLBACK_CHAR で描画する)
+// 対応している文字コードの範囲
 #define FONT_FIRST_CHAR ' '
 #define FONT_LAST_CHAR '~'
-#define FONT_FALLBACK_CHAR '?'
 
 // 最大桁数 (uint16_t の最大値 65535 が5桁)
 #define OLED_UINT_MAX_DIGITS 5
@@ -71,7 +69,7 @@ static uint8_t oled_buffer[PHYSICAL_WIDTH * OLED_PAGE_COUNT];
 // I2C送信用バッファ (制御バイト + データ)
 static uint8_t tx_buffer[OLED_TX_MAX_LENGTH + 1];
 
-// 起動時の初期化コマンド列 (この後に表示ONとチャージポンプ有効化を別に送る)
+// 起動時の初期化コマンド列
 static const uint8_t init_commands[] = {
     OLED_CMD_DISPLAY_OFF,
     OLED_CMD_SET_DISPLAY_CLOCK_DIV, OLED_INIT_CLOCK_DIV,
@@ -88,22 +86,17 @@ static const uint8_t init_commands[] = {
     OLED_CMD_DISPLAY_ALL_ON_RESUME,
     OLED_CMD_NORMAL_DISPLAY,
     OLED_CMD_DEACTIVATE_SCROLL,
-    OLED_CMD_DISPLAY_ON,
+    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_OFF,
 };
 
 static const uint8_t display_on_commands[] = {
+    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_ON,
     OLED_CMD_DISPLAY_ON,
-    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_ON,
 };
 
-// チャージポンプを先に止めてから表示をOFFにする
 static const uint8_t display_off_commands[] = {
-    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_OFF,
     OLED_CMD_DISPLAY_OFF,
-};
-
-static const uint8_t charge_pump_on_commands[] = {
-    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_ON,
+    OLED_CMD_CHARGE_PUMP, OLED_CHARGE_PUMP_OFF,
 };
 
 // 5x7ドットフォント (1文字5バイト、1バイトが縦1列、ビット0が最上段)
@@ -208,22 +201,27 @@ static const uint8_t font5x7[] = {
 // ---- I2C送信 ----
 
 // 制御バイトに続けてデータ列を1回のI2C転送で送り、完了まで待つ
-static bool oled_send(uint8_t control, const uint8_t *data, uint8_t length) {
+static void oled_send(uint8_t control, const uint8_t *data, uint8_t length) {
+    if (I2C1_IsBusy() || length == 0 || length > OLED_TX_MAX_LENGTH) {
+        device_halt();
+    }
     tx_buffer[0] = control;
     memcpy(&tx_buffer[1], data, length);
 
     if (!I2C1_Write(OLED_I2C_ADDRESS_7BIT, tx_buffer, (size_t) length + 1)) {
-        return false;
+        device_halt();
     }
 
     uint16_t polls = OLED_I2C_TIMEOUT_POLLS;
     while (I2C1_IsBusy()) {
         if (--polls == 0) {
-            return false;
+            device_halt();
         }
         __delay_us(OLED_I2C_POLL_US);
     }
-    return I2C1_ErrorGet() == I2C_ERROR_NONE;
+    if (I2C1_ErrorGet() != I2C_ERROR_NONE) {
+        device_halt();
+    }
 }
 
 // 物理座標で指定したページ・カラム範囲を転送する (各引数は範囲内であること)
@@ -236,12 +234,8 @@ static void oled_transfer(uint8_t page_first, uint8_t page_last, uint8_t col_fir
 
     for (uint8_t page = page_first; page <= page_last; page++) {
         commands[0] = (uint8_t) (OLED_CMD_SET_PAGE | page);
-        if (!oled_send(OLED_CONTROL_COMMAND, commands, sizeof (commands))) {
-            return;
-        }
-        if (!oled_send(OLED_CONTROL_DATA, &oled_buffer[(uint16_t) page * PHYSICAL_WIDTH + col_first], length)) {
-            return;
-        }
+        oled_send(OLED_CONTROL_COMMAND, commands, sizeof (commands));
+        oled_send(OLED_CONTROL_DATA, &oled_buffer[(uint16_t) page * PHYSICAL_WIDTH + col_first], length);
     }
 }
 
@@ -265,7 +259,7 @@ static void oled_put_pixel(int16_t lx, int16_t ly, uint8_t color) {
 // 1文字を描画する (文字の右側1ドットは背景色で塗る)
 static void oled_draw_char(int16_t lx, int16_t ly, char c) {
     if (c < FONT_FIRST_CHAR || c > FONT_LAST_CHAR) {
-        c = FONT_FALLBACK_CHAR;
+        device_halt();
     }
     const uint8_t *glyph = &font5x7[(uint16_t) (c - FONT_FIRST_CHAR) * OLED_FONT_WIDTH];
 
@@ -283,12 +277,6 @@ static void oled_draw_char(int16_t lx, int16_t ly, char c) {
 void oled_init(void) {
     __delay_ms(OLED_POWER_ON_DELAY_MS);
     oled_send(OLED_CONTROL_COMMAND, init_commands, sizeof (init_commands));
-
-    __delay_ms(OLED_CHARGE_PUMP_DELAY_MS);
-    oled_send(OLED_CONTROL_COMMAND, charge_pump_on_commands, sizeof (charge_pump_on_commands));
-
-    oled_clear();
-    oled_update_screen();
 }
 
 void oled_display_on(void) {
@@ -327,7 +315,7 @@ void oled_fill_rect(int16_t lx, int16_t ly, int16_t width, int16_t height, uint8
     for (uint8_t page = page_first; page <= page_last; page++) {
         uint8_t mask = 0xFF;
         if (page == page_first) {
-            mask &= (uint8_t) (0xFF << (x_first & 7));
+            mask &= (uint8_t) (0xFFu << (x_first & 7));
         }
         if (page == page_last) {
             mask &= (uint8_t) (0xFF >> (7 - (x_last & 7)));
@@ -359,13 +347,16 @@ void oled_draw_string(int16_t lx, int16_t ly, const char *str) {
 void oled_draw_uint(int16_t lx, int16_t ly, uint16_t value, uint8_t digits) {
     char text[OLED_UINT_MAX_DIGITS + 1];
 
-    if (digits > OLED_UINT_MAX_DIGITS) {
-        digits = OLED_UINT_MAX_DIGITS;
+    if (digits == 0 || digits > OLED_UINT_MAX_DIGITS) {
+        device_halt();
     }
     text[digits] = '\0';
     for (uint8_t i = digits; i > 0; i--) {
         text[i - 1] = (char) ('0' + value % 10);
         value /= 10;
+    }
+    if (value != 0) {
+        device_halt();
     }
     oled_draw_string(lx, ly, text);
 }

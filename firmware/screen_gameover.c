@@ -19,8 +19,8 @@ void screen_gameover_init(uint16_t score, bool is_clear) {
     clear_text_background(GAMEOVER_MSG_POS_X, GAMEOVER_MSG_POS_Y, GAMEOVER_MSG_WIDTH);
 
     oled_draw_string(GAMEOVER_POS_X, GAMEOVER_POS_Y, is_clear ? GAMEOVER_TEXT_CLEAR : GAMEOVER_TEXT_OVER);
-    oled_draw_string(GAMEOVER_POS_X, GAMEOVER_SCORE_POS_Y, GAMEOVER_SCORE_LABEL);
-    oled_draw_uint(GAMEOVER_SCORE_VALUE_POS_X, GAMEOVER_SCORE_POS_Y, score, GAMEOVER_SCORE_DIGITS);
+    oled_draw_string(GAMEOVER_POS_X, GAMEOVER_SCORE_POS_Y, SCORE_LABEL);
+    oled_draw_uint(GAMEOVER_SCORE_VALUE_POS_X, GAMEOVER_SCORE_POS_Y, score, SCORE_DIGITS);
 
     oled_draw_string(GAMEOVER_MSG_POS_X, GAMEOVER_MSG_POS_Y, GAMEOVER_MSG_RETRY);
     oled_draw_string(GAMEOVER_MSG_POS_X, GAMEOVER_MSG_POS_Y + OLED_LINE_PITCH, GAMEOVER_MSG_TITLE);
@@ -31,10 +31,6 @@ void screen_gameover_init(uint16_t score, bool is_clear) {
 void screen_gameover_update(bool lbtn, bool rbtn) {
     frame_count++;
 
-    if (frame_count >= IDLE_TIMEOUT_FRAMES) {
-        game_set_state(GAME_STATE_SLEEP);
-        return;
-    }
     if (frame_count < INPUT_DELAY_FRAMES) {
         return;
     }
