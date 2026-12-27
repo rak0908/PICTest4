@@ -44,7 +44,7 @@ PICTest4/
 
 - 開発環境: MPLAB X IDE v6.25 / XC8 v3.10 / MCC (Melody)
 - 書き込み: PICkit 4/5 等 (ICSP、低電圧書き込み LVP 有効)
-- ビルド: MPLAB X で `firmware` フォルダをプロジェクトとして開き、Build。出力は `firmware/dist/default/production/Test4.X.production.hex`
+- ビルド: MPLAB X で `firmware` フォルダをプロジェクトとして開き、Build。出力は `firmware/dist/default/production/firmware.production.hex`
 
 ### pcb/ — 電子基板
 
@@ -93,7 +93,7 @@ PICTest4/
 1. **部品をそろえる** … [docs/BOM.md](docs/BOM.md)
 2. **発注する** (JLCPCB に基板+実装、OLED などは個別購入、ケースは3Dプリント) … [docs/ORDERING.md](docs/ORDERING.md)
 3. **組み立てる** … OLED をはんだ付け → ケースに収める ([pcb/README.md](pcb/README.md) / [case/README.md](case/README.md))
-4. **書き込む** … 電池を外し、PICkit を ICSP 端子に当てて `Test4.X.production.hex` を書き込む
+4. **書き込む** … 電池を外し、PICkit を ICSP 端子に当てて `firmware.production.hex` を書き込む
 
 基板の設計チェック結果と、発注前に確認すべき点は [docs/PCB_REVIEW.md](docs/PCB_REVIEW.md) にまとめています。
 

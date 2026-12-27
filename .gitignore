@@ -66,6 +66,7 @@ disassembly/
 
 # MCC の自動保存ファイル (正式な設定は *.mc3 と mcc-manifest-generated-success.yml)
 mcc-manifest-autosave.yml
+*.mc3.bak[0-9]*
 
 # ---------------------------------------------------------------------
 #  電子基板 (KiCad)
