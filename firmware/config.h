@@ -26,14 +26,18 @@ void device_halt(void);
 #define BUTTON_ACTIVE_LEVEL 0
 
 // ---- タイミング ----
-// メインループ1周あたりの待ち時間 (ms)
+// MCC の TMR0 は Fosc/4、8ビット、ポストスケーラ 1:1。
+// 動作中はプリスケーラを 1:32 にして 250 カウントごとに割り込む。
+#define TICK_PRESCALE_BITS 5
+#define TICK_PERIOD (_XTAL_FREQ / 4UL / (1UL << TICK_PRESCALE_BITS) / 1000UL - 1UL)
+
+// 描画と転送を含む更新周期 (ms)
 #define GAME_LOOP_MS 75
 // ミリ秒をメインループのフレーム数に変換する (切り上げ)
 #define MS_TO_FRAMES(ms) (((ms) + GAME_LOOP_MS - 1) / GAME_LOOP_MS)
 
 // 無操作でスリープへ移行するまでの時間 (ms)
 #define IDLE_TIMEOUT_MS 30000UL
-#define IDLE_TIMEOUT_FRAMES MS_TO_FRAMES(IDLE_TIMEOUT_MS)
 
 // 画面遷移直後にボタン入力を受け付けない時間 (ms)
 #define INPUT_DELAY_MS 1000
@@ -55,8 +59,5 @@ void device_halt(void);
 #define SOUND_DURATION_SHORT_MS 20
 #define SOUND_DURATION_LONG_MS 80
 #define SOUND_DURATION_CLEAR_MS 300
-
-// 発音時間をフレーム数に変換する (切り捨て。ただし最低1フレームは鳴らす)
-#define SOUND_FRAMES(ms) (((ms) < GAME_LOOP_MS) ? 1 : ((ms) / GAME_LOOP_MS))
 
 #endif // CONFIG_H
