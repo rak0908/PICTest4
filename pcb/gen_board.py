@@ -7,7 +7,6 @@
 
 import heapq
 import math
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -17,9 +16,8 @@ import pcbnew
 
 from dimensions import (CONTACT_LX, CONTACT_RX, CONTACT_Y, CORNER_R, D, H,
                         HOLE_INSET, ICSP_X0, ICSP_Y, OX, OY, W)
-from kicad_tools import BOARD, HERE, LCSC_FILE, check_board
+from kicad_tools import BOARD, FP_LIB, HERE, LCSC_FILE, check_board, check_libraries
 
-FP_LIB = Path(os.environ.get("KICAD10_FOOTPRINT_DIR", r"C:/Program Files/KiCad/10.0/share/kicad/footprints" if os.name == "nt" else "/usr/share/kicad/footprints"))
 EDGE_LINE_WIDTH = 0.1
 
 # ---- 設計ルール (JLCPCB標準仕様に余裕を持たせた値) ----
@@ -38,7 +36,7 @@ OLED_PIN_Y0 = OLED_Y0 + OLED_H / 2 - 2.54 * 1.5   # 1番ピン(GND)が一番上
 
 # ---- ゴムボタン接点 ----
 CONTACT_SIZE = 7.0             # 接点の一辺
-FINGER_W, FINGER_GAP = 0.4, 0.3
+FINGER_W = 0.4
 
 LCSC = {}  # リファレンス -> LCSC部品番号 (BOM用)
 
@@ -52,6 +50,7 @@ def pt(x, y):
 
 
 # 配線や検査が失敗したときに既存の基板を変更しない
+check_libraries()
 stage = tempfile.TemporaryDirectory(dir=HERE)
 draft = Path(stage.name) / BOARD.name
 project = BOARD.with_suffix(".kicad_pro")
@@ -101,12 +100,13 @@ def edge_cuts():
 
 # ---------------------------------------------------------------- 部品
 def place(lib, name, ref, value, x, y, rot=0, back=False, lcsc=None, pads=None, dnp=False):
-    library = FP_LIB / (lib + ".pretty")
+    library = (HERE if lib == "BlockBreaker" else FP_LIB) / (lib + ".pretty")
     if not library.is_dir():
         raise FileNotFoundError(library)
     fp = pcbnew.FootprintLoad(str(library), name)
     if fp is None:
         raise ValueError(f"{ref}: フットプリントが見つかりません: {lib}/{name}")
+    fp.SetFPID(pcbnew.LIB_ID(lib, name))
     fp.SetReference(ref)
     fp.SetValue(value)
     board.Add(fp)
@@ -129,63 +129,6 @@ def place(lib, name, ref, value, x, y, rot=0, back=False, lcsc=None, pads=None, 
     if dnp:
         fp.SetExcludedFromBOM(True)
         fp.SetExcludedFromPosFiles(True)
-    return fp
-
-
-def contact_footprint(ref, x, y, signal, signal_left):
-    # ゴムボタン(導電カーボン)用の櫛形接点。信号側の櫛を基板の外側、GND側の櫛を内側に向ける
-    fp = pcbnew.FOOTPRINT(board)
-    fp.SetReference(ref)
-    fp.SetValue("RubberContact")
-    fp.SetFPID(pcbnew.LIB_ID("BlockBreaker", "RubberContact_7x7"))
-    board.Add(fp)
-    fp.SetPosition(pt(x, y))
-    fp.SetExcludedFromBOM(True)
-    fp.SetExcludedFromPosFiles(True)
-    fp.SetAllowSolderMaskBridges(True)  # 櫛の信号側とGND側を1つのレジスト開口に入れるため
-    half = CONTACT_SIZE / 2
-    layers = pcbnew.LSET()
-    layers.AddLayer(pcbnew.F_Cu)
-    layers.AddLayer(pcbnew.F_Mask)
-
-    def add_pad(number, cx, cy, sx, sy, netname):
-        p = pcbnew.PAD(fp)
-        p.SetNumber(number)
-        p.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
-        p.SetShape(pcbnew.PAD_SHAPE_RECT)
-        p.SetLayerSet(layers)
-        p.SetSize(pcbnew.VECTOR2I(mm(sx), mm(sy)))
-        fp.Add(p)
-        p.SetPosition(pt(x + cx, y + cy))
-        p.SetNet(net(netname))
-
-    spine = FINGER_W
-    sx = -1 if signal_left else 1   # 信号側の櫛の向き
-    add_pad("1", sx * (half - spine / 2), 0, spine, CONTACT_SIZE, signal)
-    add_pad("2", -sx * (half - spine / 2), 0, spine, CONTACT_SIZE, "GND")
-    pitch = FINGER_W + FINGER_GAP
-    count = int((CONTACT_SIZE - FINGER_W) / pitch) + 1
-    top = -half + FINGER_W / 2
-    finger_len = CONTACT_SIZE - spine - FINGER_GAP
-    for i in range(count):
-        fy = top + i * pitch
-        if i % 2 == 0:
-            add_pad("1", sx * (half - finger_len / 2), fy, finger_len, FINGER_W, signal)
-        else:
-            add_pad("2", -sx * (half - finger_len / 2), fy, finger_len, FINGER_W, "GND")
-
-    # 接点全体をレジストなしにする (櫛の隙間も露出させる)
-    m = pcbnew.PCB_SHAPE(fp, pcbnew.SHAPE_T_RECT)
-    m.SetStart(pt(x - half - 0.2, y - half - 0.2)); m.SetEnd(pt(x + half + 0.2, y + half + 0.2))
-    m.SetLayer(pcbnew.F_Mask); m.SetFilled(True); m.SetWidth(0)
-    fp.Add(m)
-    # ゴムボタンの外形目安 (シルク)
-    c = pcbnew.PCB_SHAPE(fp, pcbnew.SHAPE_T_CIRCLE)
-    c.SetCenter(pt(x, y)); c.SetEnd(pt(x + half * math.sqrt(2) + 0.5, y))
-    c.SetLayer(pcbnew.F_SilkS); c.SetWidth(mm(0.15))
-    fp.Add(c)
-    fp.Reference().SetVisible(False)
-    fp.Value().SetVisible(False)
     return fp
 
 
@@ -236,8 +179,10 @@ place("Connector_PinHeader_2.54mm", "PinHeader_1x04_P2.54mm_Vertical", "J1", "OL
 place("Connector_PinHeader_2.54mm", "PinHeader_1x06_P2.54mm_Vertical", "J2", "ICSP",
       ICSP_X0, ICSP_Y, rot=90,
       pads={"1": "MCLR", "2": "VDD", "3": "GND", "4": "PGD", "5": "PGC"}, dnp=True)
-contact_footprint("SW1", CONTACT_LX, CONTACT_Y, "LBTN", signal_left=True)
-contact_footprint("SW2", CONTACT_RX, CONTACT_Y, "RBTN", signal_left=False)
+# 信号側の櫛がそれぞれ外側になる左右別の接点
+for ref, x, signal in (("SW1", CONTACT_LX, "LBTN"), ("SW2", CONTACT_RX, "RBTN")):
+    place("BlockBreaker", "RubberContact_" + ref, ref, "RubberContact", x, CONTACT_Y,
+          pads={"1": signal, "2": "GND"}, dnp=True)
 for i, (hx, hy) in enumerate(((HOLE_INSET, HOLE_INSET), (W - HOLE_INSET, HOLE_INSET),
                               (HOLE_INSET, H - HOLE_INSET), (W - HOLE_INSET, H - HOLE_INSET))):
     place("MountingHole", "MountingHole_2.2mm_M2", f"H{i + 1}", "M2", hx, hy, dnp=True)
@@ -565,6 +510,10 @@ def route_net(netname, width):
         # ゴムボタン接点の櫛は同じ番号のパッドが重なって1つの電極になっているので、まとめて1端子とみなす
         key = (o[8], o[9]) if o[8].startswith("SW") else (o[8], o[9], o[3], o[4])
         groups.setdefault(key, []).append(o)
+    # 接点の配線はライブラリ内の記載順に依存させず、下の指から上へ進み最後に縦の背骨を扱う
+    for group in groups.values():
+        if group[0][8].startswith("SW"):
+            group.sort(key=lambda pad: (pad[6], -pad[4]))
     terms = list(groups.values())
     if len(terms) < 2:
         raise ValueError(f"{netname}: 配線先の端子が足りません")
@@ -705,6 +654,8 @@ with parts.open("w", encoding="utf-8") as f:
         f.write(f"{ref},{code}\n")
 
 # 基板を開き直して設計規則を適用してからベタを張り、未配線と違反を検査する
+shutil.copyfile(HERE / "fp-lib-table", draft.parent / "fp-lib-table")
+shutil.copytree(HERE / "BlockBreaker.pretty", draft.parent / "BlockBreaker.pretty")
 check_board(draft, stage.name, refill=True)
 draft.replace(BOARD)
 draft.with_suffix(".kicad_pro").replace(project)
