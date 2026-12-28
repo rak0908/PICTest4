@@ -23,7 +23,7 @@ typedef enum {
 // ゲーム全体を初期化する (起動時に1回だけ呼ぶ)
 void game_init(void);
 
-// 1フレーム分の入力・更新・描画を行う (スリープ中以外にメインループから呼ぶ)
+// 期限に達したら1フレーム分の入力・更新・描画を行う (スリープ中以外にメインループから呼ぶ)
 void game_update(void);
 
 // 現在のゲーム状態を取得する
@@ -32,7 +32,7 @@ GameState game_get_state(void);
 // ゲーム状態を切り替え、切り替え先画面の初期化を行う
 void game_set_state(GameState new_state);
 
-// 効果音を鳴らす (鳴らす長さはフレーム単位で管理する)
+// 効果音を鳴らす (表示転送中もタイマー割り込みで消音する)
 void game_play_sound(SoundId id);
 
 #endif // GAME_H

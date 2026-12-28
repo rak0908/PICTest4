@@ -13,6 +13,11 @@ Buttons PORTCbits = {1, 1};
 Interrupts INTCONbits;
 PinInterrupt PIE0bits;
 Sound PWM6CONbits;
+Prescaler T0CON1bits;
+TimerFlag PIR0bits;
+static void (*tick)(void);
+static bool counting, timer_irq;
+static unsigned transfer_ms;
 static jmp_buf slept;
 static void (*collision)(void);
 static unsigned writes, data_bytes, duty;
@@ -23,7 +28,26 @@ static unsigned page, column;
 static bool powered;
 
 void SYSTEM_Initialize(void) { PIE0bits.IOCIE = 1; }
-void TMR0_Deinitialize(void) {}
+void TMR0_Start(void) { counting = true; }
+void TMR0_Stop(void) { counting = false; }
+void TMR0_TMRInterruptEnable(void) { timer_irq = true; }
+void TMR0_TMRInterruptDisable(void) { timer_irq = false; }
+void TMR0_CounterSet(uint8_t value) { assert(!counting && value == 0); }
+void TMR0_PeriodSet(uint8_t period) {
+    assert(!counting && (period + 1UL) * (1UL << T0CON1bits.T0CKPS) == _XTAL_FREQ / 4000UL);
+}
+void TMR0_PeriodMatchCallbackRegister(void (*callback)(void)) { tick = callback; }
+
+static void elapse(unsigned ms) {
+    assert(tick && counting && timer_irq && INTCONbits.GIE && INTCONbits.PEIE);
+    while (ms--) tick();
+}
+
+static void next_frame(void) {
+    elapse(GAME_LOOP_MS);
+    game_update();
+}
+
 void TMR2_PeriodSet(uint8_t value) { assert(value == SOUND_PERIOD_NORMAL || value == SOUND_PERIOD_HIGH); }
 void TMR2_CounterSet(uint8_t value) { assert(value == 0); }
 void PWM6_LoadDutyValue(uint16_t value) { duty = value; }
@@ -32,11 +56,15 @@ void I2C1_Deinitialize(void) { stopped = true; }
 bool I2C1_IsBusy(void) { return stuck && writes > 0; }
 i2c_host_error_t I2C1_ErrorGet(void) { return error; }
 void test_sleep(void) {
-    assert(!INTCONbits.GIE);
+    assert(!INTCONbits.GIE && !counting && !timer_irq);
     longjmp(slept, 1);
 }
 
 bool I2C1_Write(uint16_t address, uint8_t *bytes, size_t size) {
+    if (transfer_ms) {
+        elapse(transfer_ms);
+        transfer_ms = 0;
+    }
     writes++;
     assert(address == 0x3c && size > 1);
     if (rejected) return false;
@@ -61,34 +89,88 @@ static bool lit(int x, int y) {
     return (display[x / 8][LOGICAL_HEIGHT - 1 - y] & (1u << (x % 8))) != 0;
 }
 
+// I2C 転送中もタイマーだけは動き続ける。
+#define FULL_TRANSFER_MS 42
+#define DIFF_TRANSFER_MS 8
+#define OVERRUN_MS 170
+#define SHORT_MS 20
+#define LONG_MS 80
+#define CLEAR_MS 300
+#define FRAME_MS 75
+#define IDLE_MS 30000
+
+static void check_sound(SoundId id, unsigned duration) {
+    game_play_sound(id);
+    elapse(duration - 1);
+    assert(PWM6CONbits.PWM6EN);
+    elapse(1);
+    assert(!PWM6CONbits.PWM6EN);
+}
+
 static void test_power(void) {
     if (!setjmp(slept)) firmware_main();
     assert(collision && !stopped && PIE0bits.IOCIE && !powered && !data_bytes);
     assert(game_get_state() == GAME_STATE_SLEEP);
+    // スリープで抜けたメインループの復帰処理を再現する。
+    INTERRUPT_GlobalInterruptEnable();
+    PIR0bits.TMR0IF = 1;
+    transfer_ms = FULL_TRANSFER_MS;
     game_set_state(GAME_STATE_TITLE);
     assert(powered && data_bytes == sizeof(display) && duty == SOUND_DUTY(SOUND_PERIOD_NORMAL));
+    assert(!PIR0bits.TMR0IF && !PWM6CONbits.PWM6EN);
     PORTCbits.RC0 = 0;
-    for (unsigned i = 1; i < INPUT_DELAY_FRAMES; ++i) game_update();
-    assert(game_get_state() == GAME_STATE_TITLE);
+    elapse(FRAME_MS - FULL_TRANSFER_MS - 1);
     game_update();
-    assert(game_get_state() == GAME_STATE_PLAYING);
+    elapse(1);
+    game_update();
+    for (unsigned i = 1; i < INPUT_DELAY_FRAMES - 1; ++i) next_frame();
+    assert(game_get_state() == GAME_STATE_TITLE);
+    transfer_ms = OVERRUN_MS;
+    next_frame();
+    assert(game_get_state() == GAME_STATE_PLAYING && !PWM6CONbits.PWM6EN);
     PORTCbits.RC0 = 1;
-    for (unsigned i = 1; i < IDLE_TIMEOUT_FRAMES; ++i) {
-        ball.y = BALL_INITIAL_Y;
-        ball.vy = -BALL_SPEED;
-        game_update();
-    }
-    assert(game_get_state() == GAME_STATE_PLAYING);
+    int start_y = ball.y;
+    transfer_ms = DIFF_TRANSFER_MS;
+    game_update();
+    assert(ball.y != start_y && transfer_ms == 0);
+    int moved_y = ball.y;
+    game_update();
+    elapse(FRAME_MS - DIFF_TRANSFER_MS - 1);
+    game_update();
+    assert(ball.y == moved_y);
+    elapse(1);
+    game_update();
+    assert(ball.y != moved_y);
+
+    check_sound(SOUND_BEEP, SHORT_MS);
+    check_sound(SOUND_GAME_OVER, LONG_MS);
+    check_sound(SOUND_CLEAR, CLEAR_MS);
+    game_play_sound(SOUND_BEEP);
+    elapse(SHORT_MS - 1);
+    check_sound(SOUND_CLEAR, CLEAR_MS);
+
+    // 通常の更新で無操作期限の直前まで進め、押下から再計時する。
     PORTCbits.RC5 = 0;
     game_update();
-    assert(game_get_state() == GAME_STATE_PLAYING);
     PORTCbits.RC5 = 1;
-    for (unsigned i = 0; i < IDLE_TIMEOUT_FRAMES; ++i) {
+    for (unsigned i = 1; i < IDLE_MS / FRAME_MS; ++i) {
         ball.y = BALL_INITIAL_Y;
         ball.vy = -BALL_SPEED;
-        game_update();
+        next_frame();
     }
+    assert(game_get_state() == GAME_STATE_PLAYING);
+    elapse(FRAME_MS);
+    // 期限で押下した後は、描画が遅れても30秒で消灯する。
+    PORTCbits.RC5 = 0;
+    game_update();
+    PORTCbits.RC5 = 1;
+    elapse(IDLE_MS - 1);
+    game_update();
+    assert(game_get_state() == GAME_STATE_PLAYING);
+    elapse(1);
+    game_update();
     assert(game_get_state() == GAME_STATE_SLEEP && !powered && !PWM6CONbits.PWM6EN);
+    assert(!counting && !timer_irq);
 }
 
 static void test_collisions(void) {
@@ -118,7 +200,7 @@ static void test_collisions(void) {
     update_ball();
     assert(game_get_state() == GAME_STATE_GAME_OVER && !screen_game_is_clear());
     PORTCbits.RC5 = 0;
-    for (unsigned i = 0; i < INPUT_DELAY_FRAMES; ++i) game_update();
+    for (unsigned i = 0; i < INPUT_DELAY_FRAMES; ++i) next_frame();
     PORTCbits.RC5 = 1;
     assert(game_get_state() == GAME_STATE_PLAYING);
 }
@@ -145,7 +227,7 @@ static void test_clear(void) {
     }
     assert(duty == SOUND_DUTY(SOUND_PERIOD_HIGH));
     PORTCbits.RC0 = 0;
-    for (unsigned i = 0; i < INPUT_DELAY_FRAMES; ++i) game_update();
+    for (unsigned i = 0; i < INPUT_DELAY_FRAMES; ++i) next_frame();
     PORTCbits.RC0 = 1;
     assert(game_get_state() == GAME_STATE_TITLE);
 }

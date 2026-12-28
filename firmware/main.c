@@ -13,6 +13,8 @@ void device_halt(void) {
     INTERRUPT_GlobalInterruptDisable();
     INTERRUPT_PeripheralInterruptDisable();
     PIE0bits.IOCIE = 0;
+    TMR0_Stop();
+    TMR0_TMRInterruptDisable();
     PWM6CONbits.PWM6EN = 0;
     I2C1_Deinitialize();
     while (1) {
@@ -23,7 +25,8 @@ void device_halt(void) {
 
 void main(void) {
     SYSTEM_Initialize();
-    TMR0_Deinitialize();
+    TMR0_Stop();
+    TMR0_TMRInterruptDisable();
     // MCC のバス衝突割り込みは登録された関数を直接呼ぶ
     I2C1_CallbackRegister(device_halt);
 
@@ -53,7 +56,6 @@ void main(void) {
             }
         } else {
             game_update();
-            __delay_ms(GAME_LOOP_MS);
         }
     }
 }
