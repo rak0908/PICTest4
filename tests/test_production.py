@@ -2,6 +2,9 @@
 
 import csv
 import io
+import shutil
+import subprocess
+import tempfile
 import unittest
 import zipfile
 from collections import Counter
@@ -11,6 +14,7 @@ import pcbnew
 
 import export_jlcpcb as order
 import dimensions as dim
+import kicad_tools as kicad
 
 
 class OrderTest(unittest.TestCase):
@@ -66,6 +70,35 @@ class OrderTest(unittest.TestCase):
             self.assertTrue({"BlockBreaker-PTH.drl", "BlockBreaker-NPTH.drl",
                              "BlockBreaker-Edge_Cuts.gm1", "BlockBreaker-F_Cu.gtl",
                              "BlockBreaker-B_Cu.gbl"}.issubset(z.namelist()))
+
+    def test_libraries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            kicad.check_board(order.BOARD, folder)
+
+    def test_library_faults(self):
+        # 一時コピーだけを変更し、他の DRC エラーによる誤合格を防ぐ。
+        for problem in ("lib_footprint_mismatch", "lib_footprint_issues"):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                board = root / order.BOARD.name
+                shutil.copy(order.BOARD.with_suffix(".kicad_pro"), root)
+                shutil.copytree(order.HERE / "BlockBreaker.pretty", root / "BlockBreaker.pretty")
+                table = (order.HERE / "fp-lib-table").read_text(encoding="utf-8")
+                if problem == "lib_footprint_mismatch":
+                    copy = pcbnew.LoadBoard(str(order.BOARD))
+                    pad = copy.FindFootprintByReference("U1").FindPadByNumber("1")
+                    pad.SetSize(pcbnew.VECTOR2I(pcbnew.FromMM(1.8), pcbnew.FromMM(0.6)))
+                    self.assertTrue(pcbnew.SaveBoard(str(board), copy))
+                else:
+                    shutil.copy(order.BOARD, board)
+                    table = table.replace("${KICAD10_FOOTPRINT_DIR}/Package_SO.pretty",
+                                          "${KIPRJMOD}/missing.pretty")
+                (root / "fp-lib-table").write_text(table, encoding="utf-8")
+                with self.assertRaises(subprocess.CalledProcessError):
+                    kicad.check_board(board, root)
+                report = (root / "drc.rpt").read_text(encoding="utf-8")
+                self.assertIn(f"[{problem}]", report)
+                self.assertIn("U1", report)
 
     def test_bad_parts(self):
         for records in ("R1,C123\nR1,C456", "U1,", "Q1,123"):
