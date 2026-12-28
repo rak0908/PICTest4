@@ -15,16 +15,12 @@ from pathlib import Path
 import numpy as np
 import pcbnew
 
+from dimensions import (CONTACT_LX, CONTACT_RX, CONTACT_Y, CORNER_R, D, H,
+                        HOLE_INSET, ICSP_X0, ICSP_Y, OX, OY, W)
 from kicad_tools import BOARD, HERE, LCSC_FILE, check_board
 
 FP_LIB = Path(os.environ.get("KICAD10_FOOTPRINT_DIR", r"C:/Program Files/KiCad/10.0/share/kicad/footprints" if os.name == "nt" else "/usr/share/kicad/footprints"))
 EDGE_LINE_WIDTH = 0.1
-
-# ---- 基板寸法 (mm、基板左上を原点とし、表から見た座標) ----
-OX, OY = 100.0, 100.0          # KiCad上での基板原点
-W, H = 34.0, 54.0              # 基板サイズ
-CORNER_R = 2.0                 # 角の丸み
-HOLE_INSET = 2.6               # ネジ穴 (M2) の端からの距離
 
 # ---- 設計ルール (JLCPCB標準仕様に余裕を持たせた値) ----
 CLR = 0.2                      # 導体間クリアランス
@@ -42,13 +38,7 @@ OLED_PIN_Y0 = OLED_Y0 + OLED_H / 2 - 2.54 * 1.5   # 1番ピン(GND)が一番上
 
 # ---- ゴムボタン接点 ----
 CONTACT_SIZE = 7.0             # 接点の一辺
-CONTACT_Y = 40.0
-CONTACT_LX, CONTACT_RX = 8.5, W - 8.5
 FINGER_W, FINGER_GAP = 0.4, 0.3
-
-# ---- ICSP (PICkit) 端子 ----
-ICSP_Y = H - 3.5
-ICSP_X0 = W / 2 - 2.54 * 2.5
 
 LCSC = {}  # リファレンス -> LCSC部品番号 (BOM用)
 
@@ -69,6 +59,7 @@ shutil.copyfile(project, draft.with_suffix(".kicad_pro"))
 board = pcbnew.NewBoard(str(draft))
 ds = board.GetDesignSettings()
 ds.SetCopperLayerCount(2)
+ds.SetBoardThickness(mm(D["BOARD_T"]))
 ds.m_TrackMinWidth = mm(0.2)
 ds.m_ViasMinSize = mm(0.5)
 ds.m_MinThroughDrill = mm(0.3)
@@ -259,7 +250,7 @@ place("Package_SO", "SOIC-14_3.9x8.7mm_P1.27mm", "U1", "PIC16F18326-I/SL", 15.5,
       lcsc="C640974",
       pads={"1": "VDD", "2": "SOUND", "4": "MCLR", "5": "LBTN", "8": "SDA", "9": "SCL",
             "10": "RBTN", "12": "PGC", "13": "PGD", "14": "GND"})
-place("Buzzer_Beeper", "MagneticBuzzer_CUI_CMT-8504-100-SMT", "BZ1", "MLT-8530", 28.0, 38.0, back=True,
+place("Buzzer_Beeper", "MagneticBuzzer_CUI_CMT-8504-100-SMT", "BZ1", "MLT-8530", D["BUZZER_X"], D["BUZZER_Y"], back=True,
       lcsc="C94599", pads={"1": "BZP", "2": "BZN"})
 place("Package_TO_SOT_SMD", "SOT-23", "Q1", "MMBT3904", 24.4, 45.4, back=True, lcsc="C20526",
       pads={"1": "BASE", "2": "GND", "3": "BZN"})
