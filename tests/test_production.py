@@ -10,6 +10,7 @@ from pathlib import Path
 import pcbnew
 
 import export_jlcpcb as order
+import dimensions as dim
 
 
 class OrderTest(unittest.TestCase):
@@ -18,6 +19,31 @@ class OrderTest(unittest.TestCase):
         cls.board = pcbnew.LoadBoard(str(order.BOARD))
         with order.LCSC_FILE.open(encoding="utf-8") as rows:
             cls.codes = order.read_lcsc(rows)
+
+    def test_board_dimensions(self):
+        def point(v):
+            return round(pcbnew.ToMM(v.x) - dim.OX, 4), round(pcbnew.ToMM(v.y) - dim.OY, 4)
+
+        w, h, r = dim.W, dim.H, dim.CORNER_R
+        edge = [s for s in self.board.GetDrawings() if s.GetLayer() == pcbnew.Edge_Cuts]
+        self.assertCountEqual([point(s.GetStart()) for s in edge],
+                              [(0, r), (0, h-r), (r, 0), (r, h),
+                               (w, r), (w, h-r), (w-r, 0), (w-r, h)])
+        self.assertEqual([pcbnew.ToMM(s.GetRadius()) for s in edge
+                          if s.GetShape() == pcbnew.SHAPE_T_ARC], [r] * 4)
+        self.assertEqual(pcbnew.ToMM(self.board.GetDesignSettings().GetBoardThickness()), dim.D["BOARD_T"])
+        parts = {f.GetReference(): f for f in self.board.GetFootprints()}
+        inset = dim.HOLE_INSET
+        self.assertCountEqual([point(parts[f"H{i}"].GetPosition()) for i in range(1, 5)],
+                              [(x, y) for x in (inset, w-inset) for y in (inset, h-inset)])
+        self.assertEqual(point(parts["BZ1"].GetPosition()), (dim.D["BUZZER_X"], dim.D["BUZZER_Y"]))
+        for ref, x in (("SW1", dim.CONTACT_LX), ("SW2", dim.CONTACT_RX)):
+            self.assertEqual(point(parts[ref].GetPosition()), (x, dim.CONTACT_Y))
+        pins = list(parts["J2"].Pads())
+        self.assertEqual(len(pins), dim.D["ICSP_PINS"])
+        for pad in pins:
+            x = dim.ICSP_X0 + (int(pad.GetNumber()) - 1) * dim.D["ICSP_PITCH"]
+            self.assertEqual(point(pad.GetPosition()), (round(x, 4), dim.ICSP_Y))
 
     def test_order(self):
         parts = order.assembly_parts(self.board, self.codes)
@@ -33,8 +59,8 @@ class OrderTest(unittest.TestCase):
             fp = positions[row["Designator"]]
             self.assertEqual(row["Layer"], "Bottom")
             self.assertEqual(float(row["Rotation"]), fp.GetOrientationDegrees() % 360)
-            self.assertAlmostEqual(float(row["Mid X"].removesuffix("mm")), pcbnew.ToMM(fp.GetPosition().x) - 100, places=3)
-            self.assertAlmostEqual(float(row["Mid Y"].removesuffix("mm")), 154 - pcbnew.ToMM(fp.GetPosition().y), places=3)
+            self.assertAlmostEqual(float(row["Mid X"].removesuffix("mm")), pcbnew.ToMM(fp.GetPosition().x) - dim.OX, places=3)
+            self.assertAlmostEqual(float(row["Mid Y"].removesuffix("mm")), dim.OY + dim.H - pcbnew.ToMM(fp.GetPosition().y), places=3)
         with zipfile.ZipFile(order.OUT / "BlockBreaker_gerber.zip") as z:
             self.assertIsNone(z.testzip())
             self.assertTrue({"BlockBreaker-PTH.drl", "BlockBreaker-NPTH.drl",
@@ -51,13 +77,50 @@ class OrderTest(unittest.TestCase):
                 order.assembly_parts(self.board, codes)
 
 
+def read_vertices(part):
+    path = Path(__file__).resolve().parents[1] / "case" / f"BlockBreaker_{part}.stl"
+    with path.open(encoding="ascii") as f:
+        return [tuple(map(float, line.split()[1:])) for line in f if "vertex" in line]
+
+
 class CaseTest(unittest.TestCase):
+    def test_case_dimensions(self):
+        # 印刷方向の XY 頂点を基板座標に戻す。STL の丸め誤差は 0.001 mm 単位で吸収する。
+        def points(part):
+            return {(round(x, 3), round(dim.H - y, 3)) for x, y, z in read_vertices(part)}
+
+        def ring(vertices, x, y, diameter):
+            r = diameter / 2
+            for dx, dy in ((r, 0), (-r, 0), (0, r), (0, -r)):
+                self.assertIn((round(x + dx, 3), round(y + dy, 3)), vertices)
+
+        front, back, keypad = map(points, ("front", "back", "keypad"))
+        d = dim.D
+        for cover in (front, back):
+            for offset in (d["FIT"], d["FIT"] + d["WALL"]):
+                for x in (-offset, dim.W + offset):
+                    for y in (dim.CORNER_R, dim.H - dim.CORNER_R):
+                        self.assertIn((round(x, 3), round(y, 3)), cover)
+                for y in (-offset, dim.H + offset):
+                    for x in (dim.CORNER_R, dim.W - dim.CORNER_R):
+                        self.assertIn((round(x, 3), round(y, 3)), cover)
+        for x in (dim.HOLE_INSET, dim.W - dim.HOLE_INSET):
+            for y in (dim.HOLE_INSET, dim.H - dim.HOLE_INSET):
+                ring(front, x, y, d["BOSS_D"])
+                ring(back, x, y, d["SCREW_D"])
+        for x in (dim.CONTACT_LX, dim.CONTACT_RX):
+            ring(front, x, dim.CONTACT_Y, d["KEY_HOLE_D"])
+            ring(keypad, x, dim.CONTACT_Y, d["KEY_D"])
+        ring(back, d["BUZZER_X"], d["BUZZER_Y"], d["SOUND_HOLE_D"])
+        left = dim.ICSP_X0 - d["ICSP_END_CLEARANCE"]
+        for x in (left, dim.W - left):
+            for sign in (-1, 1):
+                self.assertIn((round(x, 3), round(dim.ICSP_Y + sign * d["ICSP_SLIT"] / 2, 3)), front)
+
     def test_closed_meshes_and_button_stack(self):
         levels = {}
         for part in ("front", "back", "door", "keypad", "spacer"):
-            path = Path(__file__).resolve().parents[1] / "case" / f"BlockBreaker_{part}.stl"
-            with path.open(encoding="ascii") as f:
-                vertices = [tuple(map(float, line.split()[1:])) for line in f if "vertex" in line]
+            vertices = read_vertices(part)
             self.assertTrue(vertices, part)
             self.assertEqual(len(vertices) % 3, 0)
             edges = Counter()

@@ -19,22 +19,13 @@ part = "assembly";
 
 $fn = 48;
 
-// ---- 基板 ----
-BOARD_W = 34;
-BOARD_H = 54;
-BOARD_T = 1.6;
-BOARD_R = 2;
-HOLE_INSET = 2.6;
+include <../dimensions.scad>
 HOLES = [for (y = [HOLE_INSET, BOARD_H - HOLE_INSET], x = [HOLE_INSET, BOARD_W - HOLE_INSET]) [x, y]]; // 基板座標 (左上原点、下向き)
 
 // ---- ケース共通 ----
-FIT = 0.3;          // 基板とケース内壁の隙間
-WALL = 1.5;         // 側面の厚さ
 PLATE = 1.5;        // 天面・底面の厚さ
-BOSS_D = 4.4;       // ネジ受けの太さ
 PILOT_D = 1.7;      // 表ケース側の下穴 (M2タッピング)
 PILOT_ROOF_DEPTH = 0.6; // 下穴を天面に食い込ませる深さ (天面の厚さより小さくする)
-SCREW_D = 2.4;      // 裏ケース側の通し穴
 HEAD_D = 4.2;       // ネジ頭の座ぐり径
 HEAD_DEPTH = 1.2;   // ネジ頭の座ぐり深さ
 
@@ -49,17 +40,13 @@ WIN_H = 24.0;       // 縦 (表示の長辺方向)
 WIN_CHAMFER = 1.0;  // 窓の外側の面取り
 
 // ICSP書き込み用スリット (ピンヘッダを押し当てる)
-ICSP_X0 = 9.3;
-ICSP_X1 = 24.7;
-ICSP_Y = BOARD_H - 3.5;
-ICSP_SLIT = 2.8;
+ICSP_X0 = (BOARD_W - ICSP_PITCH * (ICSP_PINS - 1)) / 2 - ICSP_END_CLEARANCE;
+ICSP_X1 = BOARD_W - ICSP_X0;
+ICSP_Y = BOARD_H - ICSP_BOTTOM;
 
 // ---- 裏側の高さ ----
 BACK_SPACE = 4.6;   // 基板裏面から底面裏までの高さ (電池ホルダー 4.1mm + 余裕)
 BACK_PLATE = 2.0;   // 裏ケースの底の厚さ (電池フタをはめ込むため表ケースより厚い)
-BUZZER_X = 28.0;    // ブザーの中心 (基板座標)
-BUZZER_Y = 38.0;
-SOUND_HOLE_D = 1.5;
 
 // ---- 電池フタ (基板座標) ----
 BAT_OPEN = [5.0, 5.2, 25.6, 30.2]; // 底の開口 [x0, y0, x1, y1]。CR2032 (直径20mm) が通る大きさ
@@ -76,10 +63,7 @@ TONGUE_LEN = 1.3;   // つめが開口の縁から奥へ入り込む長さ
 TONGUE_T = 0.8;     // つめの厚さ
 
 // ---- ボタン ----
-KEY_INSET = 8.5;
-KEYS = [[KEY_INSET, 40.0], [BOARD_W - KEY_INSET, 40.0]]; // 接点の中心 (基板座標)
-KEY_D = 7.0;        // 押しボタンの直径
-KEY_HOLE_D = 7.6;   // 表ケースのボタン穴
+KEYS = [[KEY_INSET, KEY_Y], [BOARD_W - KEY_INSET, KEY_Y]]; // 接点の中心 (基板座標)
 KEY_PROTRUDE = 1.5; // 表ケースからの飛び出し量
 PILL_D = 5.0;       // 導電パッドの直径 (購入したものに合わせる)
 PILL_T = 0.8;       // 導電パッドの厚さ (購入したものに合わせる)
